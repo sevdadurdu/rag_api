@@ -38,9 +38,10 @@ from app.utils.document_loader import (
     cleanup_temp_encoding_file,
 )
 from app.utils.health import is_health_ok
+from openai import OpenAI
 
 router = APIRouter()
-
+client = OpenAI()
 
 def get_user_id(request: Request, entity_id: str = None) -> str:
     """Extract user ID from request or entity_id."""
@@ -92,6 +93,24 @@ async def load_file_content(
     filename: str, content_type: str, file_path: str, executor
 ) -> tuple:
     """Load file content using appropriate loader."""
+    if filename.lower().endswith((".mp3", ".wav")):
+        try:
+            with open(file_path, "rb") as audio_file:
+                transcript = client.audio.transcriptions.create(
+                    model="whisper-1",
+                    file=audio_file
+                )
+                doc = Document(
+                    page_content=transcript.text,
+                    metadata={"source": filename}
+                )
+                return [doc], "audio", "mp3"
+        except Exception as e:
+            logger.error(
+                "Whisper transcription failed | File: %s | Error: %s | Traceback: %s",
+                filename, str(e), traceback.format_exc()
+            )
+            raise HTTPException(status_code=500, detail=f"Whisper STT failed: {str(e)}")
     loader, known_type, file_ext = get_loader(filename, content_type, file_path)
     data = await run_in_executor(executor, loader.load)
 
